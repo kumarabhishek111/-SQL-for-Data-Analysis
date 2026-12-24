@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ledger • Invoice review</title>
+<style>
+body{font:16px/1.5 system-ui;background:#f3f6f7;color:#16314a;margin:5% auto;padding:0 5%;max-width:940px}
+h1{font-size:clamp(28px,5vw,44px);margin:10px 0} small{font-weight:700;letter-spacing:2px;color:#006956}
+article,header,form{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+article{background:white;border:1px solid #d5e1e6;border-radius:10px;padding:22px;margin:12px 0}
+article div{flex:1;min-width:200px}span{color:#536578;display:block;font-size:14px}
+strong{color:#924615}button,select,input{font:inherit;padding:10px 16px;border:1px solid #8296a3;border-radius:7px;background:white;color:inherit}
+button{background:#006956;color:white;cursor:pointer;border:0}button:disabled{opacity:.55}
+form{width:100%}input{flex:1;min-width:130px;max-width:100%;box-sizing:border-box}
+p{overflow-wrap:anywhere}article p{width:100%;margin:0;color:#006956}header{margin:26px 0}
+</style>
+<main id="app"></main>
+<script src="/react.js"></script><script src="/dom.js"></script>
+<script>
+const {createElement:h,useState,useEffect}=React;
+const money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(n);
+function Invoice({item,refresh}){
+ const [editing,edit]=useState(false),[note,setNote]=useState(''),[busy,lock]=useState(false),[error,warn]=useState('');
+ async function save(e){
+  e.preventDefault();lock(true);
+  try{
+   const res=await fetch('/review',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({id:item.id,revision:item.revision,note})});
+   if(!res.ok)throw Error(await res.json());
+   edit(false);await refresh();
+  }catch(e){warn(e.message)}finally{lock(false)}
+ }
+ return h('article',null,
+  h('div',null,h('b',null,item.vendor+' · #'+item.id),h('span',null,'Order '+money(item.amount)+' / Invoice '+money(item.invoiced))),
+  h('strong',null,(item.variance>0?'+':'')+money(item.variance)),
+  item.note?h('p',null,'Reviewed · '+item.note):
+  h('button',{onClick:()=>edit(!editing),disabled:busy},editing?'Cancel':'Review'),
+  editing&&h('form',{onSubmit:save},
+   h('input',{'aria-label':'Review note',placeholder:'Record your findings',value:note,maxLength:160,onChange:e=>setNote(e.target.value)}),
+   h('button',{disabled:busy||note.trim().length<4},busy?'Saving…':'Save note'),
+   error&&h('p',{role:'alert'},error)));
+}
+function App(){
+ const [rows,set]=useState(null),[mode,filter]=useState('Open'),[error,warn]=useState('');
+ async function refresh(){
+  try{const res=await fetch('/queue');if(!res.ok)throw Error('Queue unavailable');
+  set(await res.json());warn('')}catch(e){warn(e.message)}
+ }
+ useEffect(()=>{refresh()},[]);
+ const visible=(rows||[]).filter(x=>mode==='All'||Boolean(x.note)===(mode==='Reviewed'));
+ return h(React.Fragment,null,h('small',null,'LEDGER   /   DEMO WORKSPACE'),h('h1',null,'Invoice exceptions'),
+ h('p',null,'Compare supplier invoices with purchase orders. Record the reason for each difference.'),
+ h('header',null,h('select',{'aria-label':'Review status',value:mode,onChange:e=>filter(e.target.value)},
+ ['Open','Reviewed','All'].map(v=>h('option',{key:v},v))),
+ h('b',{'aria-live':'polite'},visible.length+' records · '+money(visible.reduce((s,r)=>s+Math.abs(r.variance),0))+' absolute variance'),
+ h('button',{onClick:refresh},'Refresh')),
+ error&&h('p',{role:'alert'},error),!rows&&!error?'Loading…':rows&&!visible.length?'No matching invoices.':null,
+ visible.map(item=>h(Invoice,{item,key:item.id+'-'+item.revision,refresh})));
+}
+ReactDOM.createRoot(document.querySelector('#app')).render(h(App));
+</script></html>
